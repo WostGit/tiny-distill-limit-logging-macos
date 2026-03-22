@@ -1,0 +1,53 @@
+name: macos-tiny-distill-smoketest
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  tiny-distill-macos:
+    runs-on: macos-26
+    env:
+      RUNNER_LABEL: macos-26
+      PYTHONUNBUFFERED: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Train tiny distillation (instrumented)
+        run: python scripts/train_tiny_distill.py --runner-label "$RUNNER_LABEL"
+
+      - name: Eval tiny distillation (instrumented)
+        run: python scripts/eval_tiny_distill.py --checkpoint-dir outputs/checkpoint --metrics-dir outputs/metrics
+
+      - name: Print concise bottleneck summary
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          p = Path('outputs/metrics/bottleneck_summary.json')
+          if p.exists():
+              s = json.loads(p.read_text())
+              print('[bottleneck-summary] candidate_scores_seconds=', s.get('candidate_scores_seconds'))
+              print('[bottleneck-summary] first_limit_candidate=', s.get('first_limit_candidate'))
+          else:
+              print('[bottleneck-summary] missing summary file')
+          PY
+
+      - name: Upload metrics artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-tiny-distill-metrics
+          path: outputs/metrics/*.json
+          if-no-files-found: error
